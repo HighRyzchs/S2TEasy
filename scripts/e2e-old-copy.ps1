@@ -12,7 +12,7 @@ $ProgressPreference = 'SilentlyContinue'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Disposable Windows CI only.' }
 $out = Join-Path (Get-Location) 'release\old-copy'
 New-Item -ItemType Directory -Force $out | Out-Null
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -31,6 +31,7 @@ public class Win {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   public static void Close(IntPtr h) { PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+  public static void Ok(IntPtr h) { PostMessage(h, 0x0111, (IntPtr)1, IntPtr.Zero); }
   // Visible titled windows, topmost first.
   public static List<Win> All() {
     var list = new List<Win>(); var front = GetForegroundWindow();
@@ -64,6 +65,7 @@ function Snap([string]$name) {
   Write-Host "=== $name"
   Write-Host '  windows, topmost first:'
   [Win]::All() | ForEach-Object { Write-Host ("    {0}[{1}] '{2}' {3} pid {4}" -f $(if ($_.Front) { '* ' } else { '  ' }), $_.Class, $_.Title, $_.Rect, $_.Pid) }
+  Write-Host "  lock file: $(Test-Path (Join-Path $env:APPDATA 's2teasy\lockfile'))"
   Write-Host '  main processes:'
   Copies | Where-Object Kind -eq 'main' | ForEach-Object { Write-Host ("    {0} (parent {1}) v{2} {3}" -f $_.Id, $_.Parent, $_.Version, $_.Path) }
 }
@@ -90,27 +92,39 @@ Start-Sleep 2
 Snap '2-old-in-tray'
 
 if (-not $NewFile) { $NewFile = Fetch $NewVersion $(if ($New -eq 'installer') { 'win-x64' } else { 'portable' }) }
+$oldId = $window.Pid
 Start-Process $NewFile
-foreach ($at in 8, 20, 35) { Start-Sleep $(if ($at -eq 8) { 8 } elseif ($at -eq 20) { 12 } else { 15 }); Snap "3-new-after-${at}s" }
+$oldCameBack = $false; $asked = $false; $shown = $null
+$end = (Get-Date).AddSeconds(90)
+while (-not $shown -and (Get-Date) -lt $end) {
+  foreach ($w in [Win]::All()) {
+    if ($w.Title -eq 'S2Teasy' -and $w.Class -eq 'Chrome_WidgetWin_1') { if ($w.Pid -eq $oldId) { $oldCameBack = $true } else { $shown = $w } }
+    # The app itself must not ask; the installer may ask to close a copy in its own folder.
+    if ($w.Title -eq 'S2Teasy' -and $w.Class -eq '#32770' -and -not $asked) { $asked = $true; Snap '3-app-asked' }
+    if ($w.Title -eq 'S2Teasy Setup' -and $w.Class -eq '#32770') { Write-Host 'Installer asked to close the open copy: OK'; Start-Sleep 1; [Win]::Ok($w.Handle) }
+  }
+  Start-Sleep -Milliseconds 300
+}
+Start-Sleep 3
+Snap '4-new-open'
+function Main-Ids { @(Copies | Where-Object { $_.Kind -eq 'main' -and $_.Path -like '*\S2Teasy.exe' }) }
+$main = Main-Ids
+$onlyNew = $main.Count -eq 1 -and $main[0].Version -like "$NewVersion*" -and $shown -and $shown.Pid -eq $main[0].Id
 
-$prompt = [Win]::All() | Where-Object { $_.Class -eq '#32770' -and $_.Title -eq 'S2Teasy' } | Select-Object -First 1
-$promptWasInFront = $false
-if ($prompt) {
-  $promptWasInFront = $prompt.Front
-  Write-Host "PROMPT shown, in front: $($prompt.Front)"
-  $root = [Windows.Automation.AutomationElement]::FromHandle($prompt.Handle)
-  $buttons = $root.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
-  $button = $buttons | Where-Object { $_.Current.Name -like 'Close it and use*' } | Select-Object -First 1
-  Write-Host "Buttons: $(($buttons | ForEach-Object { $_.Current.Name }) -join ' | ')"
-  if ($button) { $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
-} else { Write-Host 'NO PROMPT' }
-Start-Sleep 15
-Snap '4-end'
-
-$main = @(Copies | Where-Object { $_.Kind -eq 'main' -and $_.Path -like '*\S2Teasy.exe' })
-$wrong = @($main | Where-Object { $_.Version -notlike "$NewVersion*" })
-$shown = & $appWindow
-$ok = $main.Count -gt 0 -and $wrong.Count -eq 0 -and $shown -and ($main.Id -contains $shown.Pid)
-Write-Host "RESULT old=$Old new=$New prompt=$([bool]$prompt) promptInFront=$promptWasInFront onlyNewRuns=$($wrong.Count -eq 0) newWindowShown=$ok"
-if (-not $ok) { throw "Opening $NewVersion did not end with $NewVersion on screen." }
-if ($prompt -and -not $promptWasInFront) { throw 'The prompt was hidden behind another window.' }
+# Opening the same version again shows the copy that is open; it must not replace it.
+$again = $false
+if ($onlyNew) {
+  [Win]::Close($shown.Handle)
+  Start-Sleep 2
+  Start-Process $main[0].Path
+  $back = Wait-Until $appWindow 20
+  Start-Sleep 3
+  $now = Main-Ids
+  $again = $back -and $now.Count -eq 1 -and $now[0].Id -eq $main[0].Id
+  Snap '5-same-version-again'
+}
+Write-Host "RESULT old=$OldVersion $Old new=$NewVersion $New onlyNewRuns=$onlyNew oldWindowCameBack=$oldCameBack appAsked=$asked sameVersionKeepsCopy=$again"
+if (-not $onlyNew) { throw "Opening $NewVersion did not end with only $NewVersion on screen." }
+if ($oldCameBack) { throw 'The older window came back before the new one opened.' }
+if ($asked) { throw 'The app asked a question instead of opening.' }
+if (-not $again) { throw 'Opening the same version again did not keep the open copy.' }

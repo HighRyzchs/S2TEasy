@@ -1,34 +1,83 @@
 name: Old copy end-to-end (Windows)
 
-# Opens a real older release, sends it to the tray, then opens the newer one, as after a download.
+# Builds S2Teasy, then opens it over a real older release that is still in the system tray, as after a download.
 on:
   push:
-    branches: ['fix/**']
+    branches: [main, 'fix/**']
+    paths: ['src/main/**', 'package.json', 'electron-builder.yml', 'scripts/e2e-old-copy.ps1', '.github/workflows/old-copy-e2e.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  old-copy:
+  build:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run src/main/running-instance.test.ts
+      - run: npm run build:win
+      - id: version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-version
+          path: release/S2Teasy-*.exe
+          compression-level: 0
+
+  old-copy:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { old: portable, new: installer }
-          - { old: portable, new: portable }
-          - { old: installed, new: installer }
-          - { old: installed, new: portable }
-    name: ${{ matrix.old }} old, ${{ matrix.new }} new
+          - { old: portable, version: 1.7.2, new: installer, file: win-x64 }
+          - { old: portable, version: 1.7.2, new: portable, file: portable }
+          - { old: installed, version: 1.7.2, new: installer, file: win-x64 }
+          - { old: installed, version: 1.7.2, new: portable, file: portable }
+          - { old: portable, version: 1.10.2, new: installer, file: win-x64 }
+    name: ${{ matrix.version }} ${{ matrix.old }}, then new ${{ matrix.new }}
     steps:
       - uses: actions/checkout@v4
-      - name: Open the published 1.10.2 over an older copy
+      - uses: actions/download-artifact@v4
+        with:
+          name: new-version
+          path: new
+      - name: Open the new version over the older copy
         shell: powershell
-        run: ./scripts/e2e-old-copy.ps1 -Old ${{ matrix.old }} -New ${{ matrix.new }} -NewVersion 1.10.2
+        run: ./scripts/e2e-old-copy.ps1 -Old ${{ matrix.old }} -OldVersion ${{ matrix.version }} -New ${{ matrix.new }} -NewVersion ${{ needs.build.outputs.version }} -NewFile (Resolve-Path "new/S2Teasy-${{ needs.build.outputs.version }}-${{ matrix.file }}.exe").Path
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: old-copy-${{ matrix.old }}-${{ matrix.new }}
+          name: old-copy-${{ matrix.version }}-${{ matrix.old }}-${{ matrix.new }}
           path: release/old-copy/
+
+  # Temporary: checks the recovery commands given to someone stuck on an old version.
+  rescue:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - shell: powershell
+        run: |
+          $ProgressPreference = 'SilentlyContinue'; $b = 'https://github.com/HighRyzchs/S2TEasy/releases/download'
+          Invoke-WebRequest "$b/v1.7.2/S2Teasy-1.7.2-portable.exe" -OutFile $env:RUNNER_TEMP\old.exe
+          Invoke-WebRequest "$b/v1.10.2/S2Teasy-1.10.2-win-x64.exe" -OutFile $env:RUNNER_TEMP\new.exe
+          Start-Process $env:RUNNER_TEMP\old.exe; Start-Sleep 20
+          Start-Process $env:RUNNER_TEMP\new.exe; Start-Sleep 45
+          Write-Host 'BEFORE'; Get-Process S2Teasy*, old, new -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Format-Table Id, Path, MainWindowTitle -AutoSize | Out-String -Width 200
+          Get-Process S2Teasy* | Stop-Process -Force
+          Start-Sleep 2
+          $app = "$env:LOCALAPPDATA\Programs\s2teasy\S2Teasy.exe"; (Get-Item $app).VersionInfo.ProductVersion; Start-Process $app
+          Start-Sleep 12
+          Write-Host 'AFTER'; Get-Process S2Teasy* | Where-Object MainWindowTitle | Format-Table Id, Path, MainWindowTitle, @{ n = 'Version'; e = { $_.MainModule.FileVersionInfo.ProductVersion } } -AutoSize | Out-String -Width 200

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import {
   clearRunning,
   isOlderCopy,
+  isRunning,
   markRunning,
   runningVersion,
   stopOtherCopies,
@@ -31,6 +32,13 @@ describe('the running copy', () => {
     expect(runningVersion(dir)).toBe('')
   })
 
+  it('sees an open copy by its lock file, whatever its version', () => {
+    const dir = folder()
+    expect(isRunning(dir)).toBe(false)
+    writeFileSync(join(dir, 'lockfile'), '')
+    expect(isRunning(dir)).toBe(true)
+  })
+
   it('clears only its own file', () => {
     const dir = folder()
     markRunning(dir, '1.11.0', 4242)
@@ -40,7 +48,7 @@ describe('the running copy', () => {
     expect(existsSync(join(dir, 'running.json'))).toBe(false)
   })
 
-  it('offers to replace an older or unknown copy, never the same or a newer one', () => {
+  it('replaces an older or unknown copy, never the same or a newer one', () => {
     expect(isOlderCopy('', '1.10.2')).toBe(true)
     expect(isOlderCopy('1.7.1', '1.10.2')).toBe(true)
     expect(isOlderCopy('1.11.0-beta.1', '1.11.0')).toBe(true)

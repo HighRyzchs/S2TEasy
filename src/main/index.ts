@@ -1015,38 +1015,30 @@ function run(): void {
   })
 }
 
-/** Another copy is open. If it is an older version, offer to close it instead of showing its window. */
-async function replaceOlderCopy(): Promise<boolean> {
-  if (process.platform !== 'win32' || !app.isPackaged) return false
-  const current = app.getVersion()
+/**
+ * Takes the single-instance lock. Opening a newer version means wanting that version, so an older copy
+ * that is still open is closed first, without asking: a prompt can end up behind the older window.
+ * Finished words are already saved, and a take cut short is kept for recovery.
+ */
+async function claimLock(): Promise<boolean> {
+  const request = (): boolean => app.requestSingleInstanceLock()
+  if (process.platform !== 'win32' || !app.isPackaged) return request()
   const profile = app.getPath('userData')
+  if (!isRunning(profile) && request()) return true
   // A copy that is only just starting may not have left its version yet.
   if (!runningVersion(profile)) await new Promise((next) => setTimeout(next, 1000))
-  const running = runningVersion(profile)
-  if (!isOlderCopy(running, current)) return false
-  await app.whenReady()
-  const { response } = await dialog.showMessageBox({
-    type: 'question',
-    title: 'S2Teasy',
-    message: running ? `S2Teasy ${running} is still running` : 'An older S2Teasy is still running',
-    detail: `You opened version ${current}, but only one copy can run at a time and the older one is still in the system tray. Close it and use ${current}?\n\nYour settings and History are kept. A dictation in progress is stopped.`,
-    buttons: [`Close it and use ${current}`, 'Keep the older one'],
-    defaultId: 0,
-    cancelId: 1,
-    noLink: true
-  })
-  if (response !== 0) return false
+  const current = app.getVersion()
+  // The same or a newer version is open: this request brings up its window.
+  if (!isOlderCopy(runningVersion(profile), current)) return request()
   await stopOtherCopies(basename(process.execPath))
-  if (await waitForLock(() => app.requestSingleInstanceLock())) return true
+  if (await waitForLock(request)) return true
   dialog.showErrorBox(
-    'The older S2Teasy could not be closed',
-    `Right-click the S2Teasy icon in the system tray, choose Quit, then open version ${current} again.`
+    'An older S2Teasy is still open',
+    `S2Teasy ${current} could not close it. Right-click the S2Teasy icon in the system tray, choose Quit, then open ${current} again. If there is no icon, end every S2Teasy.exe in Task Manager → Details.`
   )
   return false
 }
 
-if (app.requestSingleInstanceLock()) run()
-else
-  void replaceOlderCopy()
-    .catch(() => false)
-    .then((replaced) => (replaced ? run() : app.quit()))
+void claimLock()
+  .catch(() => app.requestSingleInstanceLock())
+  .then((mine) => (mine ? run() : app.quit()))

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isNewerVersion } from '../shared/version'
 
@@ -47,6 +47,14 @@ function alive(pid: number): boolean {
 export function runningVersion(directory: string, isAlive: (pid: number) => boolean = alive): string {
   const saved = readRunning(directory)
   return saved && isAlive(saved.pid) ? saved.version : ''
+}
+
+/**
+ * Whether a copy is open, without telling it. Asking for the single-instance lock makes that copy show
+ * its window. On Windows the lock's holder keeps this file open, and it goes away with the process.
+ */
+export function isRunning(directory: string): boolean {
+  return existsSync(join(directory, 'lockfile'))
 }
 
 export function isOlderCopy(running: string, current: string): boolean {
