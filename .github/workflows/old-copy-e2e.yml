@@ -1,0 +1,34 @@
+name: Old copy end-to-end (Windows)
+
+# Opens a real older release, sends it to the tray, then opens the newer one, as after a download.
+on:
+  push:
+    branches: ['fix/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  old-copy:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { old: portable, new: installer }
+          - { old: portable, new: portable }
+          - { old: installed, new: installer }
+          - { old: installed, new: portable }
+    name: ${{ matrix.old }} old, ${{ matrix.new }} new
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open the published 1.10.2 over an older copy
+        shell: powershell
+        run: ./scripts/e2e-old-copy.ps1 -Old ${{ matrix.old }} -New ${{ matrix.new }} -NewVersion 1.10.2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: old-copy-${{ matrix.old }}-${{ matrix.new }}
+          path: release/old-copy/
