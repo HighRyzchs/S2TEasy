@@ -53,6 +53,7 @@ import { UpdateLauncher } from './updater'
 import {
   clearRunning,
   isOlderCopy,
+  isRunning,
   markRunning,
   runningVersion,
   stopOtherCopies,
