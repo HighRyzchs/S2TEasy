@@ -17,7 +17,7 @@ import { analyzeCueAudio, fetchCueModels } from './speech-cue-model'
 import { observeAudio } from './audio-observations'
 import { checkAccentSwaps } from './accent-check-model'
 import type { CueRequest, CueFeedback } from '../shared/speech-cues'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { writeFileSync } from 'node:fs'
 import { SessionJournal, pcmToWav } from './session-journal'
 import {
@@ -50,6 +50,14 @@ import { testRouterAudioKey, type RouterAudioClient } from './router-audio'
 import { Store } from './store'
 import { createTray } from './tray'
 import { UpdateLauncher } from './updater'
+import {
+  clearRunning,
+  isOlderCopy,
+  markRunning,
+  runningVersion,
+  stopOtherCopies,
+  waitForLock
+} from './running-instance'
 import {
   createMainWindow,
   createOverlayWindow,
@@ -165,7 +173,9 @@ function sendBoth(channel: string, payload: unknown): void {
 }
 
 function applyStartup(settings: AppSettings): void {
-  app.setLoginItemSettings({ openAtLogin: settings.launchAtStartup, path: app.getPath('exe') })
+  // A portable copy runs from a temporary folder that is removed when it closes; start its own file instead.
+  const path = process.env.PORTABLE_EXECUTABLE_FILE || app.getPath('exe')
+  app.setLoginItemSettings({ openAtLogin: settings.launchAtStartup, path })
 }
 
 function broadcastSettings(): void {
@@ -976,10 +986,9 @@ if (e2eEnabled) {
   if (process.env.S2T_E2E_USER_DATA) app.setPath('userData', process.env.S2T_E2E_USER_DATA)
 }
 
-const gotLock = app.requestSingleInstanceLock()
-if (!gotLock) {
-  app.quit()
-} else {
+function run(): void {
+  const profile = app.getPath('userData')
+  markRunning(profile, app.getVersion())
   app.on('second-instance', () => {
     if (mainWindow) {
       mainWindow.show()
@@ -997,6 +1006,7 @@ if (!gotLock) {
     overlayWindow?.destroy()
     recorderWindow?.destroy()
   })
+  app.on('will-quit', () => clearRunning(profile))
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin' && quitting) app.quit()
   })
@@ -1004,3 +1014,39 @@ if (!gotLock) {
     mainWindow?.show()
   })
 }
+
+/** Another copy is open. If it is an older version, offer to close it instead of showing its window. */
+async function replaceOlderCopy(): Promise<boolean> {
+  if (process.platform !== 'win32' || !app.isPackaged) return false
+  const current = app.getVersion()
+  const profile = app.getPath('userData')
+  // A copy that is only just starting may not have left its version yet.
+  if (!runningVersion(profile)) await new Promise((next) => setTimeout(next, 1000))
+  const running = runningVersion(profile)
+  if (!isOlderCopy(running, current)) return false
+  await app.whenReady()
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    title: 'S2Teasy',
+    message: running ? `S2Teasy ${running} is still running` : 'An older S2Teasy is still running',
+    detail: `You opened version ${current}, but only one copy can run at a time and the older one is still in the system tray. Close it and use ${current}?\n\nYour settings and History are kept. A dictation in progress is stopped.`,
+    buttons: [`Close it and use ${current}`, 'Keep the older one'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true
+  })
+  if (response !== 0) return false
+  await stopOtherCopies(basename(process.execPath))
+  if (await waitForLock(() => app.requestSingleInstanceLock())) return true
+  dialog.showErrorBox(
+    'The older S2Teasy could not be closed',
+    `Right-click the S2Teasy icon in the system tray, choose Quit, then open version ${current} again.`
+  )
+  return false
+}
+
+if (app.requestSingleInstanceLock()) run()
+else
+  void replaceOlderCopy()
+    .catch(() => false)
+    .then((replaced) => (replaced ? run() : app.quit()))

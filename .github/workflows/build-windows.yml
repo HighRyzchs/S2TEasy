@@ -32,6 +32,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Close an older running copy on real Windows
+        run: npx vitest run src/main/running-instance.test.ts
       - run: npm run build:win
       - name: Exercise actual Electron updater handoff
         run: node scripts/test-electron-update-handoff.mjs

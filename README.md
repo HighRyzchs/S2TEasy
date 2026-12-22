@@ -61,7 +61,9 @@ Sample data, real app. Regenerate these with `npm run screenshots`.
 
 ## Getting started
 
-Windows x64 is the native dictation target. Build an executable on Windows using the instructions below, or download a development build from [Build Windows EXE](https://github.com/HighRyzchs/S2TEasy/actions/workflows/build-windows.yml): select a successful run and download the **S2Teasy-windows** artifact. GitHub requires sign-in to download workflow artifacts. These development executables still need the release smoke test; no stable release is claimed.
+Windows x64 is the native dictation target. Download `S2Teasy-…-win-x64.exe` from the [latest release](https://github.com/HighRyzchs/S2TEasy/releases/latest) and run it; it installs over an older version and keeps your settings and History. The `-portable.exe` runs without installing. Use one or the other: only one S2Teasy runs at a time, and closing its window leaves it in the system tray. If an old version keeps opening, see [an old version keeps opening](docs/UPDATE_TROUBLESHOOTING.md#an-old-version-keeps-opening-after-a-new-download).
+
+To try unreleased changes, build on Windows using the instructions below, or download the **S2Teasy-windows** artifact from a successful [Build Windows EXE](https://github.com/HighRyzchs/S2TEasy/actions/workflows/build-windows.yml) run (GitHub requires sign-in).
 
 1. Open **Settings → Speech engine** and choose an engine.
 2. **Streaming:** enter a router.audio or supported provider key. **OpenRouter:** enter your OpenRouter key, test it, load the audio-compatible model list, and select a model slug. **Local:** configure the loopback transcription endpoint and model served by your local server.
