@@ -107,8 +107,9 @@ while (-not $shown -and (Get-Date) -lt $end) {
 }
 Start-Sleep 3
 Snap '4-new-open'
-function Main-Ids { @(Copies | Where-Object { $_.Kind -eq 'main' -and $_.Path -like '*\S2Teasy.exe' }) }
-$main = Main-Ids
+# Windows PowerShell gives a single result no Count, so callers wrap this in @().
+function Main-Ids { Copies | Where-Object { $_.Kind -eq 'main' -and $_.Path -like '*\S2Teasy.exe' } }
+$main = @(Main-Ids)
 $onlyNew = $main.Count -eq 1 -and $main[0].Version -like "$NewVersion*" -and $shown -and $shown.Pid -eq $main[0].Id
 
 # Opening the same version again shows the copy that is open; it must not replace it.
@@ -119,7 +120,7 @@ if ($onlyNew) {
   Start-Process $main[0].Path
   $back = Wait-Until $appWindow 20
   Start-Sleep 3
-  $now = Main-Ids
+  $now = @(Main-Ids)
   $again = $back -and $now.Count -eq 1 -and $now[0].Id -eq $main[0].Id
   Snap '5-same-version-again'
 }

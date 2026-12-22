@@ -62,22 +62,3 @@ jobs:
         with:
           name: old-copy-${{ matrix.version }}-${{ matrix.old }}-${{ matrix.new }}
           path: release/old-copy/
-
-  # Temporary: checks the recovery commands given to someone stuck on an old version.
-  rescue:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    steps:
-      - shell: powershell
-        run: |
-          $ProgressPreference = 'SilentlyContinue'; $b = 'https://github.com/HighRyzchs/S2TEasy/releases/download'
-          Invoke-WebRequest "$b/v1.7.2/S2Teasy-1.7.2-portable.exe" -OutFile $env:RUNNER_TEMP\old.exe
-          Invoke-WebRequest "$b/v1.10.2/S2Teasy-1.10.2-win-x64.exe" -OutFile $env:RUNNER_TEMP\new.exe
-          Start-Process $env:RUNNER_TEMP\old.exe; Start-Sleep 20
-          Start-Process $env:RUNNER_TEMP\new.exe; Start-Sleep 45
-          Write-Host 'BEFORE'; Get-Process S2Teasy*, old, new -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Format-Table Id, Path, MainWindowTitle -AutoSize | Out-String -Width 200
-          Get-Process S2Teasy* | Stop-Process -Force
-          Start-Sleep 2
-          $app = "$env:LOCALAPPDATA\Programs\s2teasy\S2Teasy.exe"; (Get-Item $app).VersionInfo.ProductVersion; Start-Process $app
-          Start-Sleep 12
-          Write-Host 'AFTER'; Get-Process S2Teasy* | Where-Object MainWindowTitle | Format-Table Id, Path, MainWindowTitle, @{ n = 'Version'; e = { $_.MainModule.FileVersionInfo.ProductVersion } } -AutoSize | Out-String -Width 200

@@ -9,6 +9,16 @@ An older S2Teasy is still running in the system tray. Only one copy runs at a ti
 3. Delete old `S2Teasy-…-portable.exe` files so they are not opened again.
 4. If the old version returns after a restart, turn S2Teasy off in Task Manager → **Startup apps**, then turn **Launch at startup** on again in the new version.
 
+If it still opens the old version, run this in PowerShell after installing. It closes every copy, prints the installed version and opens it:
+
+```powershell
+Get-Process S2Teasy* | Stop-Process -Force
+Start-Sleep 2
+$app = "$env:LOCALAPPDATA\Programs\s2teasy\S2Teasy.exe"
+(Get-Item $app).VersionInfo.ProductVersion
+Start-Process $app
+```
+
 From 1.10.3 on, opening a newer version closes the older copy by itself. (1.10.2 asked first; its question can be hidden behind the older window.)
 
 ## Helper exits with code 0 and an empty log (1.7.2 / 1.8.0)
