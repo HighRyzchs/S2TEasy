@@ -1,5 +1,16 @@
 # Update recovery and diagnostics
 
+## An old version keeps opening after a new download
+
+An older S2Teasy is still running in the system tray. Only one copy runs at a time, so in 1.10.1 and earlier, opening a new version brings up the older copy's window instead. Uninstalling and reinstalling does not help when the older copy is a portable one: the installer closes only copies running from its own folder, and a portable copy runs from a temporary folder.
+
+1. Right-click the S2Teasy icon in the system tray (it may be under the **^** arrow) → **Quit**. If there is no icon, open Task Manager → **Details** and end every `S2Teasy.exe`.
+2. Run the current **win-x64 installer**. The version is at the bottom left of the window.
+3. Delete old `S2Teasy-…-portable.exe` files so they are not opened again.
+4. If the old version returns after a restart, turn S2Teasy off in Task Manager → **Startup apps**, then turn **Launch at startup** on again in the new version.
+
+From 1.10.2 on, a new version notices the older copy and offers to close it.
+
 ## Helper exits with code 0 and an empty log (1.7.2 / 1.8.0)
 
 This failure was reproduced on a Windows runner from both Node and Electron. PowerShell launched with `detached: true`, ignored stdin and file-backed output exited 0 without executing the helper. The same script with `detached: false` acknowledged startup. Removing `-WindowStyle Hidden` alone did not fix it.

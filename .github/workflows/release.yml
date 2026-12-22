@@ -19,6 +19,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Only this version's notes go on its release page; a version without notes stops here.
+      - name: Write this version's release notes
+        id: notes
+        shell: pwsh
+        run: |
+          $releaseVersion = (Get-Content package.json | ConvertFrom-Json).version
+          $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          node scripts/release-notes.mjs $releaseVersion $notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "path=$notes" >> $env:GITHUB_OUTPUT
       - run: npm test
       - run: npm run typecheck
       - run: node scripts/check-update-helper.mjs
@@ -64,7 +74,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           fail_on_unmatched_files: true
           generate_release_notes: true
-          body_path: docs/RELEASE_NOTES.md
+          body_path: ${{ steps.notes.outputs.path }}
           files: |
             release/*.exe
             release/SHA256SUMS.txt
@@ -81,7 +91,7 @@ jobs:
           prerelease: true
           make_latest: false
           fail_on_unmatched_files: true
-          body_path: docs/BETA_NOTES.md
+          body_path: ${{ steps.notes.outputs.path }}
           files: |
             release/*-win-x64.exe
             release/SHA256SUMS.txt

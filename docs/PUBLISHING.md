@@ -27,6 +27,20 @@ A successful compiler/packager run does not establish real microphone, focus, pa
 3. Tag the reviewed commit with its matching `v...` version and push the tag. The existing **Release Windows** workflow builds and publishes the executables. Review its release settings before using it for a prerelease.
 4. Arrange Windows signing and verify release assets and SHA-256 digests. The in-app updater refuses a binary with a missing or mismatched GitHub SHA-256 digest.
 
+### Release notes
+
+Add a `## Title — v<version>` section at the top of `RELEASE_NOTES.md` (or `BETA_NOTES.md` for a pre-release) before releasing. The workflow puts only that version's section on the release page, and stops if there is none.
+
+### Withdrawing a release
+
+Turning a published release back into a draft hides it from everyone except maintainers, who then see it **above** the latest release and can download it by mistake (this happened with 1.7.1). Delete the draft once a fixed version is out. Its tag can stay.
+
+### Branches
+
+- `main` is what the latest full release is built from. Fix the released version here, then merge `main` into `dev`.
+- `dev` holds the next version. Release betas from it, and merge it into `main` when that version is ready.
+- Other branches are short-lived. Delete them after merging. Their names cannot start with `dev/` while a branch called `dev` exists.
+
 Cloud environment publication is separate from GitHub source publication, Pages deployment, and executable releases. Saving an environment draft does not perform any of those actions.
 
 The HUD/update preview uses actual React components with simulated speech and release states. Its optional microphone preview measures volume locally without storing/uploading audio. It never installs an update. A production update is offered only from a published compatible GitHub Release; CI artifacts alone do not appear in the update feed.

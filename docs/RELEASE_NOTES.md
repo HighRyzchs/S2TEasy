@@ -1,3 +1,10 @@
+## Opens the version you downloaded — v1.10.2
+
+- Opening a new S2Teasy while an older one was still in the system tray brought up the older one's window, so a fresh download or reinstall looked like the old version. S2Teasy now says an older copy is running and offers to close it and carry on with the new one. Uninstalling never helped when the older copy was the portable one, because it does not run from the install folder.
+- **Launch at startup** now works for the portable version. It pointed at a temporary folder that is removed when S2Teasy closes.
+
+---
+
 ## Says when your microphone is silent — v1.10.1
 
 - When nothing your microphone sends reaches speech level, S2Teasy now says so on the HUD after a few seconds, and when the take ends: "Your microphone is silent". Before, it blamed the speech engine ("No finalized speech received"). Plugged-in earphones or a headset can quietly become Windows' input device; check Settings → Microphone and Windows' sound input.
