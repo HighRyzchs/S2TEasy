@@ -42,6 +42,7 @@ export function SessionDetail({ item }: { item: HistoryItem }) {
 
   const working = isWorking(item)
   const failed = needsRecovery(item)
+  const recoverable = !!item.hasAudio && (failed || !!item.missedSeconds)
   const hasText = !!item.text.trim()
   const fixes = item.fixes ?? []
   const edits = item.edits ?? []
@@ -75,7 +76,7 @@ export function SessionDetail({ item }: { item: HistoryItem }) {
               Copy with tags
             </button>
           )}
-          {failed && item.hasAudio && (
+          {recoverable && (
             <button
               type="button"
               className="btn primary"
@@ -92,7 +93,7 @@ export function SessionDetail({ item }: { item: HistoryItem }) {
           )}
           <button
             type="button"
-            className={failed && item.hasAudio ? 'btn' : 'btn primary'}
+            className={recoverable ? 'btn' : 'btn primary'}
             disabled={!hasText || working || busy}
             onClick={() => void act(() => window.s2t.insertHistory(item.text))}
           >
@@ -125,6 +126,12 @@ export function SessionDetail({ item }: { item: HistoryItem }) {
           <p className="dim">{working ? 'Listening for words…' : 'No words were saved for this session.'}</p>
         )}
         {item.error && <p className="detail-error">{item.error}</p>}
+        {!failed && !!item.missedSeconds && (
+          <p className="dim detail-note">
+            The speech engine returned no words for {item.missedSeconds.toFixed(1)} s of this session.
+            {item.hasAudio ? ' Recover words listens to the whole recording again and replaces this text.' : ''}
+          </p>
+        )}
         {item.unconfirmedText && (
           <p className="dim detail-note">Unconfirmed final words: {item.unconfirmedText}</p>
         )}

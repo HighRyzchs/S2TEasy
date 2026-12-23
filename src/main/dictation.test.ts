@@ -89,6 +89,52 @@ describe('per-app speech cues', () => {
   })
 })
 
+describe('the end of a take', () => {
+  const wav = (seconds: number) => {
+    const bytes = Buffer.alloc(44 + seconds * 32_000)
+    bytes.write('RIFF', 0)
+    return bytes.toString('base64')
+  }
+  const take = async (last: number, ...texts: string[]) => {
+    const t = setup()
+    for (const text of texts) t.transcribe.mockResolvedValueOnce(text)
+    await t.controller.start()
+    const gen = t.controller.currentGeneration()
+    t.controller.onPcm(new Uint8Array([1, 2, 3, 4]), gen)
+    await t.controller.onUtterance(wav(15), gen, 0)
+    t.controller.stop()
+    await t.controller.onFinished(wav(last), '', 15_000 + last * 1000, gen, 15_000)
+    return t
+  }
+  const sent = (t: ReturnType<typeof setup>) =>
+    t.transcribe.mock.calls.map(([input]) => (Buffer.from(input.wavBase64, 'base64').length - 44) / 32_000)
+
+  it('sends a short last piece with the speech before it and types only the new words', async () => {
+    const t = await take(1.5, 'we could meet on', 'We could meet on Friday afternoon.')
+    expect(sent(t)).toEqual([15, 16.5])
+    expect(t.paste.mock.calls.map((call) => call[0])).toEqual(['we could meet on', 'Friday afternoon.'])
+    expect(t.history[0]).toMatchObject({ status: 'complete', text: 'we could meet on Friday afternoon.' })
+  })
+
+  it('sends it alone when the two texts do not line up, and leaves longer pieces alone', async () => {
+    const t = await take(1.5, 'we could meet on', 'something else entirely was heard', 'Friday')
+    expect(sent(t)).toEqual([15, 16.5, 1.5])
+    expect(t.history[0]?.text).toBe('we could meet on Friday')
+    expect(sent(await take(5, 'we could meet on', 'Friday'))).toEqual([15, 5])
+  })
+
+  it('says so and keeps the audio when the engine returns no words for real speech', async () => {
+    const t = await take(2, 'we could meet on', 'we could meet on', '')
+    expect(t.history[0]).toMatchObject({ status: 'complete', text: 'we could meet on', missedSeconds: 2, hasAudio: true })
+    expect(t.host.onOverlay).toHaveBeenCalledWith(
+      expect.objectContaining({ notice: expect.stringContaining('returned no words') })
+    )
+    const cough = await take(1, 'we could meet on', 'we could meet on', '')
+    expect(cough.history[0]?.missedSeconds).toBeUndefined()
+    expect(cough.history[0]?.hasAudio).toBe(false)
+  })
+})
+
 describe('recoverable dictation sessions', () => {
   it('saves finalized words before paste, retaining them and audio when paste fails', async () => {
     const t = setup()

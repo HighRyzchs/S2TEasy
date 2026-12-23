@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SessionJournal, pcmToWav } from './session-journal'
+import { SessionJournal, pcmToWav, splitAtQuiet } from './session-journal'
 import type { HistoryItem } from '../shared/types'
 const directories: string[] = []
 afterEach(() =>
@@ -79,5 +79,19 @@ describe('session journal', () => {
     expect(wav.readUInt32LE(24)).toBe(16000)
     expect(wav.readUInt32LE(40)).toBe(4)
     expect(wav.length).toBe(48)
+  })
+})
+
+describe('splitAtQuiet', () => {
+  it('cuts long saved audio at quiet moments and keeps every sample', () => {
+    const pcm = Buffer.alloc(60 * 32_000)
+    // A quiet 0.2 s every 7 s, loud everywhere else.
+    for (let i = 0; i < pcm.length / 2; i++) pcm.writeInt16LE(i % 112_000 < 3200 ? 10 : 8000, i * 2)
+    const pieces = splitAtQuiet(pcm)
+    expect(Buffer.concat(pieces).equals(pcm)).toBe(true)
+    expect(pieces.length).toBeGreaterThan(1)
+    for (const piece of pieces) expect(piece.length / 32_000).toBeLessThanOrEqual(28)
+    for (const piece of pieces.slice(1)) expect(piece.readInt16LE(0)).toBe(10)
+    expect(splitAtQuiet(Buffer.alloc(0))).toEqual([])
   })
 })

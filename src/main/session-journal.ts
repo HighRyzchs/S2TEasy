@@ -13,6 +13,7 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
+import { quietestPoint } from '../shared/vad'
 import { join } from 'node:path'
 import type { HistoryItem } from '../shared/types'
 import { SAMPLE_RATE, HISTORY_LIMIT } from '../shared/constants'
@@ -136,6 +137,22 @@ export class SessionJournal {
     for (const item of items.slice(HISTORY_LIMIT)) this.delete(item.id)
     return items.slice(0, HISTORY_LIMIT)
   }
+}
+
+/** Saved audio in pieces a speech engine can take whole, cut at quiet moments and never through a word. */
+export function splitAtQuiet(pcm: Buffer): Buffer[] {
+  const second = 16_000
+  const samples = new Float32Array(Math.floor(pcm.length / 2))
+  for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(i * 2) / 32_768
+  const pieces: Buffer[] = []
+  let from = 0
+  while (samples.length - from > 28 * second) {
+    const to = quietestPoint(samples, from + 16 * second, from + 24 * second, second)
+    pieces.push(pcm.subarray(from * 2, to * 2))
+    from = to
+  }
+  if (samples.length > from) pieces.push(pcm.subarray(from * 2, samples.length * 2))
+  return pieces
 }
 
 export function pcmToWav(pcm: Uint8Array): Buffer {

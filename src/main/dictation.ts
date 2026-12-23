@@ -41,8 +41,12 @@ import { applyThreshold, suggestThreshold, type Detection } from './voice-memory
 import type { VoiceMemoryService } from './voice-memory/service'
 import type { MemoryHint } from '../shared/voice-memory'
 import { applyCommands, renderNext, renderStructure } from '../shared/structure'
+import { joinWavs, MAX_JOINED_SECONDS, SHORT_PIECE_SECONDS, wavSeconds, wordsAfter } from '../shared/last-piece'
 import { describeTidy, mixedLanguageHint, scriptOnly, tidyAlways, tidyNext, tidySpeech, type TidySettings } from '../shared/tidy'
 
+const MISSED = 'The speech engine returned no words for part of that.'
+/** With the silence around it, a piece this long held about half a second of sound: more than a cough. */
+const MISSED_MIN_SECONDS = 1.3
 const MIC_SILENT =
   "Your microphone is silent: nothing reached speech level. Check the microphone in Settings → Microphone and Windows' input device (plugged-in earphones or a headset can take over)."
 
@@ -133,6 +137,7 @@ export class DictationController {
   // The loudest microphone level heard this session, to tell a silent microphone from a quiet engine.
   private peakLevel = 0
   private silenceWarned = false
+  private lastPiece: { wavBase64: string; text: string; endMs: number } | null = null
   // Pause/resume: a session is one or more recorded segments in the same History item.
   private pausing = false
   private paused = false
@@ -579,6 +584,7 @@ export class DictationController {
     this.heardTail = ''
     this.lastTypedAt = 0
     this.peakLevel = 0
+    this.lastPiece = null
     this.silenceWarned = false
     this.pausing = false
     this.paused = false
@@ -777,8 +783,9 @@ export class DictationController {
     // One ordered queue for network responses and insertion. A rejected paste never poisons future sessions.
     const offset = this.segmentStartMs + startMs
     return this.enqueue(gen, async () => {
-      const text = await this.transcribe(wavBase64, gen, offset)
+      const text = await this.transcribePiece(wavBase64, gen, offset)
       if (!this.valid(gen)) return
+      if (!text.trim()) this.noteMissed(wavBase64)
       await this.acceptFinal(text, gen)
     })
   }
@@ -931,7 +938,8 @@ export class DictationController {
     }
     this.item.status = 'complete'
     this.item.error = undefined
-    if (!this.settings.keepAudioForTraining) this.host.journal.removeAudio(this.item.id)
+    if (!this.settings.keepAudioForTraining && !this.item.missedSeconds)
+      this.host.journal.removeAudio(this.item.id)
     this.checkpoint()
     this.busy = false
     this.clearWatchdog()
@@ -1039,7 +1047,13 @@ export class DictationController {
     this.host.onReview?.(this.item.id)
   }
 
-  private transcribe(wavBase64: string, gen: number, startMs: number): Promise<string> {
+  /** `wordsFromMs`: keep word timings from here on; earlier ones were already kept with the piece before. */
+  private transcribe(
+    wavBase64: string,
+    gen: number,
+    startMs: number,
+    wordsFromMs = startMs
+  ): Promise<string> {
     const settings = this.settings!
     const sessionId = this.item!.id
     // The same utterance on the journal clock, fixed now: a later segment may start before it returns.
@@ -1055,7 +1069,8 @@ export class DictationController {
       route: settings.openrouterRoute,
       signal: this.requestAbort?.signal,
       requestWordTimings: settings.requestWordTimings,
-      onWords: (words) => {
+      onWords: (all) => {
+        const words = all.filter((word) => word.endMs + startMs > wordsFromMs)
         if (this.valid(gen)) this.addTimedWords(words, journalOffset)
         if (this.valid(gen) && this.item)
           this.item.words = [
@@ -1120,6 +1135,37 @@ export class DictationController {
       if (chunk) void this.enqueue(gen, () => this.typeLive(chunk))
       void this.watchVoice(gen)
     }
+  }
+
+  /** Transcribe one piece; a short one that ends the take is sent along with the piece before it. */
+  private async transcribePiece(wavBase64: string, gen: number, startMs: number): Promise<string> {
+    const before = this.lastPiece
+    const seconds = wavSeconds(wavBase64)
+    const beforeSeconds = before ? wavSeconds(before.wavBase64) : 0
+    let text = ''
+    if (
+      before?.text &&
+      !this.recording &&
+      seconds > 0 &&
+      seconds < SHORT_PIECE_SECONDS &&
+      beforeSeconds + seconds <= MAX_JOINED_SECONDS &&
+      Math.abs(startMs - before.endMs) < 2000
+    ) {
+      const joined = joinWavs(before.wavBase64, wavBase64)
+      const heard = await this.transcribe(joined, gen, startMs - beforeSeconds * 1000, startMs)
+      text = wordsAfter(before.text, heard) ?? ''
+    }
+    if (!text.trim() && this.valid(gen)) text = await this.transcribe(wavBase64, gen, startMs)
+    this.lastPiece = { wavBase64, text: text.trim(), endMs: startMs + seconds * 1000 }
+    return text
+  }
+
+  /** The engine heard no words in a piece loud and long enough to be speech: say so and keep the audio. */
+  private noteMissed(wavBase64: string): void {
+    const seconds = wavSeconds(wavBase64)
+    if (!this.item || seconds < MISSED_MIN_SECONDS) return
+    this.item.missedSeconds = Math.round(((this.item.missedSeconds ?? 0) + seconds) * 10) / 10
+    this.notice(this.journalBytes ? `${MISSED} Recover them from History.` : MISSED)
   }
 
   private async acceptFinal(text: string, gen: number): Promise<void> {

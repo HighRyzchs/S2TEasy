@@ -1,6 +1,10 @@
 ## A new version always replaces the old one — v1.10.3
 
 - Opening a newer S2Teasy while an older one is still in the system tray now closes the older one and opens the new one, without asking. 1.10.2 asked first, but the older window opened before the question and could cover it, so it still looked like the old version.
+- **The end of a longer dictation is no longer lost.** With OpenRouter and local speech, S2Teasy sent your speech in pieces and cut nonstop speech at exactly 15 seconds, even mid-word. The last few words then went out alone as a tiny clip, which speech engines often got wrong or returned nothing for. Now long speech is cut between words, and a short last piece is sent with the speech before it so the engine has the whole sentence. When that happens, up to about 28 seconds of audio is sent a second time as you stop or pause, and OpenRouter bills it as usual.
+- Words that trail off quietly at the end of a sentence are kept instead of being taken for silence.
+- If the engine returns no words for part of what you said, the HUD now tells you and the recording stays in History with **Recover words**. Before, that part disappeared without a message.
+- **Recover words** also cuts long recordings between words.
 
 ---
 

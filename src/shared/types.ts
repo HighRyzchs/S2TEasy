@@ -177,6 +177,8 @@ export type HistoryItem = {
   practiceTarget?: string
   words?: WordTiming[]
   unconfirmedText?: string
+  /** Seconds of speech the engine returned no words for. Its audio is kept so it can be recovered. */
+  missedSeconds?: number
   rawText?: string
   status?: 'recording' | 'processing' | 'complete' | 'interrupted' | 'error' | 'cancelled'
   error?: string

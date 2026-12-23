@@ -19,7 +19,7 @@ import { checkAccentSwaps } from './accent-check-model'
 import type { CueRequest, CueFeedback } from '../shared/speech-cues'
 import { basename, join } from 'node:path'
 import { writeFileSync } from 'node:fs'
-import { SessionJournal, pcmToWav } from './session-journal'
+import { SessionJournal, pcmToWav, splitAtQuiet } from './session-journal'
 import {
   applyVocabulary,
   engineHintTerms,
@@ -829,9 +829,11 @@ async function setup(): Promise<void> {
       const words: WordTiming[] = []
       store.addHistory({ ...item, status: 'processing', error: undefined })
       broadcastHistory()
-      // Bounded 15-second requests avoid the original full-recording timeout problem.
-      const chunkBytes = 15 * 16000 * 2
-      for (let offset = 0; offset < audio.length; offset += chunkBytes) {
+      // Bounded requests avoid the original full-recording timeout problem.
+      let offset = 0
+      for (const piece of splitAtQuiet(audio)) {
+        const startMs = offset / 32
+        offset += piece.length
         parts.push(
           await transcribeAudio({
             engine: settings.sttEngine,
@@ -839,15 +841,15 @@ async function setup(): Promise<void> {
             model: settings.sttEngine === 'local' ? settings.localModel : settings.model,
             localEndpoint: settings.localEndpoint,
             language: settings.language,
-            wavBase64: pcmToWav(audio.subarray(offset, offset + chunkBytes)).toString('base64'),
+            wavBase64: pcmToWav(piece).toString('base64'),
             route: settings.openrouterRoute,
             requestWordTimings: settings.requestWordTimings,
             onWords: (chunkWords) =>
               words.push(
                 ...chunkWords.map((word) => ({
                   ...word,
-                  startMs: word.startMs + offset / 32,
-                  endMs: word.endMs + offset / 32
+                  startMs: word.startMs + startMs,
+                  endMs: word.endMs + startMs
                 }))
               ),
             onUsage: (row) =>
@@ -872,6 +874,7 @@ async function setup(): Promise<void> {
         status: 'complete',
         words,
         unconfirmedText: undefined,
+        missedSeconds: undefined,
         error: undefined
       }
       journal.save(next)
